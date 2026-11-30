@@ -7,6 +7,8 @@ import com.schorsche94.medi_track.domain.mongodb.mapper.MedicationIntakeMapper;
 import com.schorsche94.medi_track.domain.mongodb.repository.MedicationIntakeRepository;
 import com.schorsche94.medi_track.service.MedicationIntakeService;
 import lombok.RequiredArgsConstructor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -18,6 +20,8 @@ import java.util.List;
 @Service
 @RequiredArgsConstructor
 public class MedicationIntakeServiceImpl implements MedicationIntakeService {
+
+    private static final Logger log = LoggerFactory.getLogger(MedicationIntakeServiceImpl.class);
 
     private static final ZoneId DEFAULT_ZONE = ZoneId.of("Europe/Chisinau");
 
@@ -50,5 +54,6 @@ public class MedicationIntakeServiceImpl implements MedicationIntakeService {
         intake.setStatusUpdatedAt(now);
         intake.setStatusUpdatedAtLocal(LocalDateTime.ofInstant(now, zone).toString());
         intakeRepository.save(intake);
+        log.info("Updated medication intake {} status to {} for chat {}", intakeId, status, chatId);
     }
 }
