@@ -1,5 +1,6 @@
 package com.schorsche94.medi_track.service.impl;
 
+import com.schorsche94.medi_track.domain.entity.UserEntity;
 import com.schorsche94.medi_track.domain.model.Schedule;
 import com.schorsche94.medi_track.domain.repository.ScheduleRepository;
 import com.schorsche94.medi_track.service.ScheduleService;
@@ -25,7 +26,7 @@ public class ScheduleServiceImpl implements ScheduleService {
 
     @Override
     public Schedule createSchedule(Schedule schedule, Long chatId) {
-        schedule.setUser(com.schorsche94.medi_track.domain.entity.UserEntity.builder().chatId(chatId).build());
+        schedule.setUser(UserEntity.builder().chatId(chatId).build());
         Schedule created = repository.createSchedule(schedule);
         log.info("Created schedule {} for chat {}", created.getId(), chatId);
         return created;
@@ -33,7 +34,11 @@ public class ScheduleServiceImpl implements ScheduleService {
 
     @Override
     public Schedule updateSchedule(Schedule schedule, Long chatId) {
-        schedule.setUser(com.schorsche94.medi_track.domain.entity.UserEntity.builder().chatId(chatId).build());
+        Schedule existing = getSchedule(String.valueOf(schedule.getId()), chatId);
+        if (existing == null) {
+            throw new IllegalArgumentException("Schedule not found");
+        }
+        schedule.setUser(UserEntity.builder().chatId(chatId).build());
         Schedule updated = repository.updateSchedule(schedule);
         log.info("Updated schedule {} for chat {}", updated.getId(), chatId);
         return updated;
@@ -41,11 +46,18 @@ public class ScheduleServiceImpl implements ScheduleService {
 
     @Override
     public Schedule getSchedule(String id, Long chatId) {
-        return repository.getSchedule(id);
+        Schedule schedule = repository.getSchedule(id);
+        if (schedule == null || schedule.getUser() == null || !chatId.equals(schedule.getUser().getChatId())) {
+            return null;
+        }
+        return schedule;
     }
 
     @Override
-    public void deleteSchedule(String id, Long chatId) throws Exception {
+    public void deleteSchedule(String id, Long chatId) {
+        if (getSchedule(id, chatId) == null) {
+            throw new IllegalArgumentException("Schedule not found");
+        }
         repository.deleteSchedule(id);
         log.info("Deleted schedule {} for chat {}", id, chatId);
     }

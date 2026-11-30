@@ -14,7 +14,7 @@ public interface ScheduleService {
 
     Schedule getSchedule(String id, Long chatId);
 
-    void deleteSchedule(String id, Long chatId) throws Exception;
+    void deleteSchedule(String id, Long chatId);
 
     List<Schedule> getSchedulesByMedicationId(Long chatId, Long medicationId);
 }
