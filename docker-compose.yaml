@@ -86,16 +86,36 @@ services:
   keycloak:
     image: quay.io/keycloak/keycloak:26.8.1
     container_name: medi_track_keycloak
-    command: ["start-dev"]
+    command: ["start-dev", "--import-realm"]
     restart: on-failure
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USERNAME}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD}
       KC_HOSTNAME: http://localhost:8180
+      BOT_OAUTH_CLIENT_ID: ${BOT_OAUTH_CLIENT_ID:-medi-track-bot}
+      BOT_OAUTH_CLIENT_SECRET: ${BOT_OAUTH_CLIENT_SECRET:?Set BOT_OAUTH_CLIENT_SECRET in .env}
+      AUTH_AUDIENCE: ${AUTH_AUDIENCE:-medi-track-api}
     ports:
       - "127.0.0.1:8180:8080"
     volumes:
       - keycloak_data:/opt/keycloak/data
+      - ./keycloak/medi-track-realm.json:/opt/keycloak/data/import/medi-track-realm.json:ro
+
+  keycloak-setup:
+    image: python:3.13-alpine
+    command: ["python", "-B", "/setup/setup.py"]
+    restart: "no"
+    depends_on:
+      keycloak:
+        condition: service_started
+    environment:
+      KEYCLOAK_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USERNAME}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD}
+      BOT_OAUTH_CLIENT_ID: ${BOT_OAUTH_CLIENT_ID:-medi-track-bot}
+      BOT_OAUTH_CLIENT_SECRET: ${BOT_OAUTH_CLIENT_SECRET:?Set BOT_OAUTH_CLIENT_SECRET in .env}
+      AUTH_AUDIENCE: ${AUTH_AUDIENCE:-medi-track-api}
+    volumes:
+      - ./keycloak:/setup:ro
 
   api:
     image: medi-track-app:local
@@ -111,8 +131,8 @@ services:
         condition: service_healthy
       kafka:
         condition: service_healthy
-      keycloak:
-        condition: service_started
+      keycloak-setup:
+        condition: service_completed_successfully
     environment:
       SPRING_PROFILES_ACTIVE: docker,api
       TZ: Europe/Chisinau
@@ -139,8 +159,8 @@ services:
         condition: service_started
       kafka:
         condition: service_healthy
-      keycloak:
-        condition: service_started
+      keycloak-setup:
+        condition: service_completed_successfully
     environment:
       SPRING_PROFILES_ACTIVE: docker,bot
       TZ: Europe/Chisinau

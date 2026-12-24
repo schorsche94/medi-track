@@ -44,23 +44,28 @@ AUTH_AUDIENCE=medi-track-api
 KEYCLOAK_ADMIN_USERNAME=admin
 KEYCLOAK_ADMIN_PASSWORD=choose-a-local-admin-password
 BOT_OAUTH_CLIENT_ID=medi-track-bot
-BOT_OAUTH_CLIENT_SECRET=copy-the-secret-from-the-client-credentials-tab
+BOT_OAUTH_CLIENT_SECRET=choose-a-long-random-client-secret
 ```
 
 ### API authentication
 
 The `/v1/**` endpoints require an OAuth 2.0 access token. The application acts as a JWT resource server and validates the token signature, issuer, and audience. In Docker Compose, the defaults are `http://localhost:8180/realms/medi-track` and `medi-track-api`. The API container reads Keycloak's signing keys through the internal Compose address while validating the public issuer in the token.
 
-### Configure the local Keycloak realm
+### Automatic local Keycloak setup
 
-Start the full Compose stack. Keycloak will be available at `http://localhost:8180`; sign in to the Admin Console using `KEYCLOAK_ADMIN_USERNAME` and `KEYCLOAK_ADMIN_PASSWORD` from `.env`.
+Keycloak imports `keycloak/medi-track-realm.json` on first startup. The `keycloak-setup` service then waits for Keycloak, signs in to the master realm using `KEYCLOAK_ADMIN_USERNAME` and `KEYCLOAK_ADMIN_PASSWORD`, and applies the same configuration through the Admin API. It works when `medi-track` already exists: missing scopes, the audience mapper, and the bot client are created; existing managed settings and the client secret are updated. Users, other clients, and unrelated realm settings are preserved. The API and bot wait for successful setup before starting.
 
-1. Create a realm named `medi-track`.
-2. Create client scopes named `medi-track.read` and `medi-track.write`.
-3. Create a client scope named `medi-track-api`. Add an **Audience** protocol mapper with **Included Custom Audience** set to `medi-track-api`, enabled for access tokens.
-4. Create an OpenID Connect client named `medi-track-bot`. Turn **Client authentication** and **Service accounts roles** on. Turn **Standard flow** and **Direct access grants** off.
-5. On the bot client's **Client scopes** tab, attach all three scopes (`medi-track.read`, `medi-track.write`, and `medi-track-api`) as default scopes.
-6. Copy the generated secret from the bot client's **Credentials** tab into the bot deployment's secret store. Do not commit it to Git. The secret is needed by the bot when it requests an access token; the API only verifies the token.
+The confidential OpenID Connect client uses `BOT_OAUTH_CLIENT_ID` (default `medi-track-bot`) and `BOT_OAUTH_CLIENT_SECRET` from `.env`. Client authentication and service accounts are enabled; standard flow, implicit flow, and direct access grants are disabled. The default scopes are `medi-track.read`, `medi-track.write`, and `medi-track-api`; the audience mapper adds `AUTH_AUDIENCE` (default `medi-track-api`) to access tokens. No secret is stored in the realm JSON.
+
+Start the stack normally with `docker compose up -d --build`. To reapply configuration to a running stack, including after changing the client secret, recreate the setup service and bot:
+
+```bash
+docker compose up -d --force-recreate keycloak-setup bot
+```
+
+Setup is safe to repeat and does not delete the realm or database volumes. A plain `docker compose restart keycloak` does not run the separate setup service; use the command above to reapply configuration. If setup fails, inspect `docker compose logs keycloak-setup`. For an existing Keycloak database, the admin credentials must match the existing master realm admin account; changing the bootstrap environment variables does not reset its password.
+
+Keycloak is available at `http://localhost:8180`; sign in to the Admin Console using the admin credentials from `.env`.
 
 The Telegram bot sends HTTP requests to the `/v1/**` API through `BotApiClient`. It requests a Keycloak access token with `client_credentials`, caches it until shortly before expiry, and adds it as a bearer token. Configure `BOT_OAUTH_CLIENT_ID` and `BOT_OAUTH_CLIENT_SECRET` in `.env`; Compose uses the internal Keycloak address for token requests. The API base URL defaults to `http://localhost:8080` for the current single-container setup and can be changed with `BOT_API_BASE_URL` when the bot and API run as separate services. Read requests require `medi-track.read`; create, update, and delete requests require `medi-track.write`.
 
@@ -70,7 +75,7 @@ Give each additional service its own Keycloak client and only the scopes it need
 Authorization: Bearer <access-token>
 ```
 
-You can request a token manually to check the setup. Replace the client secret with the value shown in Keycloak:
+You can request a token manually to check the setup. Use the client secret configured in `.env`:
 
 ```powershell
 curl.exe -X POST "http://localhost:8180/realms/medi-track/protocol/openid-connect/token" `
