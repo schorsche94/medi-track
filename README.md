@@ -1,6 +1,6 @@
 # Medi Track
 
-Medi Track is a Spring Boot application with a Telegram bot for tracking medications, treatment schedules, and daily doses. PostgreSQL stores users, medications, and schedules; MongoDB stores daily medication intakes; Kafka delivers due reminders to the bot.
+Medi Track contains two separately started Spring Boot services in one repository: an HTTP API and a Telegram bot. The bot calls the API over HTTP with a Keycloak access token. PostgreSQL stores users, medications, and schedules; MongoDB stores daily medication intakes; Kafka delivers due reminders from the API to the bot.
 
 ## Features
 
@@ -20,6 +20,7 @@ Medication forms and categories are loaded by Flyway. The migration currently do
 - PostgreSQL with Spring Data JPA and Flyway
 - MongoDB for intake records
 - Kafka for reminder delivery
+- Keycloak for OAuth 2.0 / OpenID Connect token issuance
 - Docker Compose for local infrastructure or the full application stack
 
 ## Requirements
@@ -27,6 +28,7 @@ Medication forms and categories are loaded by Flyway. The migration currently do
 - Java 21 and Maven 3.9+ to run the app from your machine
 - Docker Compose
 - A Telegram bot token created through [BotFather](https://t.me/BotFather)
+- A Keycloak admin password for the local development container
 
 ## Configuration
 
@@ -37,7 +39,58 @@ TELEGRAM_BOT_TOKEN=your-telegram-bot-token
 DB_NAME=medication
 DB_USER=medi_user
 DB_PASSWORD=choose-a-local-password
+AUTH_ISSUER_URI=http://localhost:8180/realms/medi-track
+AUTH_AUDIENCE=medi-track-api
+KEYCLOAK_ADMIN_USERNAME=admin
+KEYCLOAK_ADMIN_PASSWORD=choose-a-local-admin-password
+BOT_OAUTH_CLIENT_ID=medi-track-bot
+BOT_OAUTH_CLIENT_SECRET=copy-the-secret-from-the-client-credentials-tab
 ```
+
+### API authentication
+
+The `/v1/**` endpoints require an OAuth 2.0 access token. The application acts as a JWT resource server and validates the token signature, issuer, and audience. In Docker Compose, the defaults are `http://localhost:8180/realms/medi-track` and `medi-track-api`. The API container reads Keycloak's signing keys through the internal Compose address while validating the public issuer in the token.
+
+### Configure the local Keycloak realm
+
+Start the full Compose stack. Keycloak will be available at `http://localhost:8180`; sign in to the Admin Console using `KEYCLOAK_ADMIN_USERNAME` and `KEYCLOAK_ADMIN_PASSWORD` from `.env`.
+
+1. Create a realm named `medi-track`.
+2. Create client scopes named `medi-track.read` and `medi-track.write`.
+3. Create a client scope named `medi-track-api`. Add an **Audience** protocol mapper with **Included Custom Audience** set to `medi-track-api`, enabled for access tokens.
+4. Create an OpenID Connect client named `medi-track-bot`. Turn **Client authentication** and **Service accounts roles** on. Turn **Standard flow** and **Direct access grants** off.
+5. On the bot client's **Client scopes** tab, attach all three scopes (`medi-track.read`, `medi-track.write`, and `medi-track-api`) as default scopes.
+6. Copy the generated secret from the bot client's **Credentials** tab into the bot deployment's secret store. Do not commit it to Git. The secret is needed by the bot when it requests an access token; the API only verifies the token.
+
+The Telegram bot sends HTTP requests to the `/v1/**` API through `BotApiClient`. It requests a Keycloak access token with `client_credentials`, caches it until shortly before expiry, and adds it as a bearer token. Configure `BOT_OAUTH_CLIENT_ID` and `BOT_OAUTH_CLIENT_SECRET` in `.env`; Compose uses the internal Keycloak address for token requests. The API base URL defaults to `http://localhost:8080` for the current single-container setup and can be changed with `BOT_API_BASE_URL` when the bot and API run as separate services. Read requests require `medi-track.read`; create, update, and delete requests require `medi-track.write`.
+
+Give each additional service its own Keycloak client and only the scopes it needs. For manual API calls, send the resulting access token as a bearer token:
+
+```http
+Authorization: Bearer <access-token>
+```
+
+You can request a token manually to check the setup. Replace the client secret with the value shown in Keycloak:
+
+```powershell
+curl.exe -X POST "http://localhost:8180/realms/medi-track/protocol/openid-connect/token" `
+  -H "Content-Type: application/x-www-form-urlencoded" `
+  --data-urlencode "grant_type=client_credentials" `
+  --data-urlencode "client_id=medi-track-bot" `
+  --data-urlencode "client_secret=<client-secret>" `
+  --data-urlencode "scope=medi-track.read medi-track.write"
+```
+
+Then call an API endpoint with the returned `access_token`:
+
+```powershell
+curl.exe "http://localhost:8080/v1/medication?chatId=123456" `
+  -H "Authorization: Bearer <access-token>"
+```
+
+Tokens must be signed by the configured issuer, contain the configured API audience, and have the required OAuth scope. The API returns `401` for missing or invalid tokens and `403` when a valid token lacks a required scope. Keep client secrets in environment variables or a secret manager; do not commit them to source control or application properties.
+
+This scope is for trusted machine clients. A future user-facing app needs a user login flow and user-specific authorization. It must use the authenticated user's identity from the token rather than trusting a `chatId` supplied by the caller. The current API uses `chatId` to scope bot operations and should only be reachable by clients trusted to act for Telegram users.
 
 The default local application settings use PostgreSQL at `localhost:5438` with database `medication`, user `medi_user`, and password `medi_pwd`. MongoDB uses `localhost:27017` and the `DB_USER` and `DB_PASSWORD` values from `.env` (defaulting to `medi_user` and `medi_pwd`). Kafka is expected at `localhost:9092`.
 
@@ -45,7 +98,7 @@ For a local run, either use those database credentials or override the Spring co
 
 ## Run with Docker Compose
 
-The Compose stack builds and starts the application, PostgreSQL, MongoDB, Kafka, and Kafka UI. Set `TELEGRAM_BOT_TOKEN` in `.env` before starting:
+The Compose stack builds one image and starts it as two separate processes: `api` serves HTTP and owns database access; `bot` runs Telegram long polling, calls the API, and consumes reminder events from Kafka. Set `TELEGRAM_BOT_TOKEN`, `BOT_OAUTH_CLIENT_SECRET`, and `KEYCLOAK_ADMIN_PASSWORD` in `.env` before starting:
 
 ```bash
 docker compose up --build -d
@@ -55,15 +108,16 @@ Useful local endpoints:
 
 | Service | Address |
 | --- | --- |
-| Application | `http://localhost:8080` |
+| API | `http://localhost:8080` |
+| Keycloak Admin Console | `http://localhost:8180` |
 | PostgreSQL | `localhost:5438` |
 | MongoDB | `localhost:27017` |
 | Kafka | `localhost:9092` |
 | Kafka UI | `http://localhost:8081` |
 
-View application logs with `docker compose logs -f app`. Stop the services with `docker compose down`. Named volumes retain database and Kafka data; add `-v` to `down` only if you intend to delete that data.
+View service logs with `docker compose logs -f api bot`. Stop the services with `docker compose down`. Named volumes retain database and Kafka data; add `-v` to `down` only if you intend to delete that data.
 
-## Run the application from your machine
+## Run the API from your machine
 
 Start PostgreSQL, MongoDB, and Kafka from Compose:
 
@@ -71,7 +125,7 @@ Start PostgreSQL, MongoDB, and Kafka from Compose:
 docker compose up -d postgres_db mongodb kafka
 ```
 
-Then start the Spring Boot application in the default profile:
+Then start the API Spring Boot application in the default profile. The Telegram bot remains a separate Compose service:
 
 ```bash
 ./mvnw spring-boot:run
@@ -83,7 +137,7 @@ On Windows, use:
 ./mvnw.cmd spring-boot:run
 ```
 
-Flyway applies the PostgreSQL migrations on application startup. The Telegram token must be available as `TELEGRAM_BOT_TOKEN` (for example, in the root `.env` file).
+Flyway applies the PostgreSQL migrations on API startup.
 
 ## Use the Telegram bot
 
@@ -104,9 +158,9 @@ You can open today's dose list from the main menu or send `/show_today_medicatio
 
 ## Scheduling and reminders
 
-At startup, and every day at midnight in `Europe/Chisinau`, the application prepares that day's intake records. If it is 23:50 or later when the app starts, it also prepares the next day's records. Active schedules that cover the date are used to create the intake records.
+At startup, and every day at midnight in `Europe/Chisinau`, the API prepares that day's intake records. If it is 23:50 or later when the API starts, it also prepares the next day's records. Active schedules that cover the date are used to create the intake records.
 
-Every minute, due pending intakes are published to the Kafka topic `medication-events`. The consumer sends a Telegram reminder with the medication, dose, scheduled time, and any schedule instructions. Schedule times are interpreted in `Europe/Chisinau`; the today's list displays its scheduled timestamps in UTC.
+Every minute, the API publishes due pending intakes to the Kafka topic `medication-events`. The bot consumes that topic and sends a Telegram reminder with the medication, dose, scheduled time, and any schedule instructions. Schedule times are interpreted in `Europe/Chisinau`; the today's list displays its scheduled timestamps in UTC.
 
 ## Build and tests
 

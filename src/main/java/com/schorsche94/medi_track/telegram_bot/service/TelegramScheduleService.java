@@ -7,8 +7,7 @@ import com.schorsche94.medi_track.domain.enums.IntakeInstruction;
 import com.schorsche94.medi_track.domain.enums.ScheduleStatus;
 import com.schorsche94.medi_track.domain.model.Schedule;
 import com.schorsche94.medi_track.domain.mongodb.enums.IntakeStatus;
-import com.schorsche94.medi_track.service.MedicationIntakeService;
-import com.schorsche94.medi_track.service.ScheduleService;
+import com.schorsche94.medi_track.telegram_bot.client.BotApiClient;
 import com.schorsche94.medi_track.telegram_bot.mapper.TelegramScheduleMapper;
 import com.schorsche94.medi_track.telegram_bot.model.ConversationState;
 import com.schorsche94.medi_track.telegram_bot.model.ScheduleConversation;
@@ -42,10 +41,7 @@ public class TelegramScheduleService {
 
 
     @Autowired
-    private ScheduleService scheduleService;
-
-    @Autowired
-    private MedicationIntakeService medicationIntakeService;
+    private BotApiClient apiClient;
 
     @Autowired
     private TelegramScheduleMapper mapper;
@@ -264,9 +260,9 @@ public class TelegramScheduleService {
                 scheduleConversation.setState(ConversationState.NONE);
                 Schedule schedule;
                 if (scheduleConversation.getId() == null) {
-                    schedule = scheduleService.createSchedule(mapper.toModel(scheduleConversation), chatId);
+                    schedule = apiClient.createSchedule(mapper.toModel(scheduleConversation), chatId);
                 } else {
-                    schedule = scheduleService.updateSchedule(mapper.toModel(scheduleConversation), chatId);
+                    schedule = apiClient.updateSchedule(mapper.toModel(scheduleConversation), chatId);
                 }
 
                 StringBuilder sb = new StringBuilder();
@@ -375,7 +371,7 @@ public class TelegramScheduleService {
     @SneakyThrows
     public void setIntakeMedicationStatus(Long chatId, String medicationIntakeId, IntakeStatus status, TelegramClient telegramClient) {
         try {
-            medicationIntakeService.setIntakeStatus(medicationIntakeId, chatId, status);
+            apiClient.setIntakeStatus(medicationIntakeId, chatId, status);
             sendMessage(chatId, "Medication status saved!", telegramClient);
         } catch (Exception e) {
             sendMessage(chatId, "Medication status was not saved! " + e.getMessage(), telegramClient);
@@ -385,7 +381,7 @@ public class TelegramScheduleService {
 
     @SneakyThrows
     public void prepareAndSendScheduleForMedicationToTG(Long chatId, Long medicationId, TelegramClient telegramClient) {
-        var schedules = scheduleService.getSchedulesByMedicationId(chatId, medicationId);
+        var schedules = apiClient.schedulesByMedication(chatId, medicationId);
         sendMessage(chatId, "\uD83D\uDDD3\uFE0F Schedule for <b>" + schedules.get(0).getMedicine().getName().toUpperCase() + "</b>", telegramClient);
         for (Schedule schedule : schedules) {
             StringBuilder sb = new StringBuilder();
@@ -397,7 +393,7 @@ public class TelegramScheduleService {
     @SneakyThrows
     public void deleteSchedule(Long chatId, Long scheduleId, TelegramClient telegramClient) {
         try {
-            scheduleService.deleteSchedule(String.valueOf(scheduleId), chatId);
+            apiClient.deleteSchedule(String.valueOf(scheduleId), chatId);
             sendMessage(chatId, "Schedule was successfully deleted!", telegramClient);
         } catch (Exception e) {
             sendMessage(chatId, "Schedule was not deleted! " + e.getMessage(), telegramClient);

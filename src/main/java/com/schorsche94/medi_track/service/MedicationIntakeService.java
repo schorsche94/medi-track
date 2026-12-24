@@ -9,5 +9,5 @@ public interface MedicationIntakeService {
 
     List<MedicationIntake> getIntakesForToday(Long chatId);
 
-    void setIntakeStatus(String intakeId, Long chatId, IntakeStatus status);
+    boolean setIntakeStatus(String intakeId, Long chatId, IntakeStatus status);
 }

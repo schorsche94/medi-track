@@ -40,10 +40,10 @@ public class MedicationIntakeServiceImpl implements MedicationIntakeService {
     }
 
     @Override
-    public void setIntakeStatus(String intakeId, Long chatId, IntakeStatus status) {
+    public boolean setIntakeStatus(String intakeId, Long chatId, IntakeStatus status) {
         MedicationIntakeDoc intake = intakeRepository.findByIdAndUserId(intakeId, String.valueOf(chatId));
         if (intake == null) {
-            return;
+            return false;
         }
 
         Instant now = Instant.now();
@@ -55,5 +55,6 @@ public class MedicationIntakeServiceImpl implements MedicationIntakeService {
         intake.setStatusUpdatedAtLocal(LocalDateTime.ofInstant(now, zone).toString());
         intakeRepository.save(intake);
         log.info("Updated medication intake {} status to {} for chat {}", intakeId, status, chatId);
+        return true;
     }
 }
