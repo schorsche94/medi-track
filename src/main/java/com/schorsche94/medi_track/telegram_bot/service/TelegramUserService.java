@@ -1,7 +1,6 @@
 package com.schorsche94.medi_track.telegram_bot.service;
 
-import com.schorsche94.medi_track.domain.model.User;
-import com.schorsche94.medi_track.service.UserService;
+import com.schorsche94.medi_track.telegram_bot.client.BotApiClient;
 import lombok.SneakyThrows;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -11,17 +10,11 @@ import org.telegram.telegrambots.meta.api.objects.chat.Chat;
 public class TelegramUserService {
 
     @Autowired
-    private UserService service;
+    private BotApiClient apiClient;
 
     @SneakyThrows
     public void addUser(Chat chat) {
         // TODO: check if already exists
-        var user = User.builder()
-                .chatId(chat.getId())
-                .firstName(chat.getFirstName())
-                .lastName(chat.getLastName())
-                .username(chat.getUserName())
-                .build();
-        service.createUser(user);
+        apiClient.createUser(chat.getId(), chat.getFirstName(), chat.getLastName(), chat.getUserName());
     }
 }

@@ -1,7 +1,7 @@
 package com.schorsche94.medi_track.telegram_bot.service;
 
 import com.schorsche94.medi_track.domain.model.MedicationIntake;
-import com.schorsche94.medi_track.service.MedicationIntakeService;
+import com.schorsche94.medi_track.telegram_bot.client.BotApiClient;
 import lombok.SneakyThrows;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -20,11 +20,11 @@ import static com.schorsche94.medi_track.telegram_bot.utils.TelegramUtils.sendMe
 public class TelegramMedicationIntakeService {
 
     @Autowired
-    private MedicationIntakeService medicationIntakeService;
+    private BotApiClient apiClient;
 
     @SneakyThrows
     public void prepareAndSendTodayMedicationToTG(Long chatId, TelegramClient telegramClient) {
-        var medications = medicationIntakeService.getIntakesForToday(chatId);
+        var medications = apiClient.todayIntakes(chatId);
         if (medications.isEmpty()) {
             sendMessage(chatId, "You don`t have medications for today.", telegramClient);
         } else {

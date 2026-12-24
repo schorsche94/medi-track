@@ -83,11 +83,26 @@ services:
       KAFKA_CLUSTERS_0_NAME: local
       KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
 
-  app:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.1
+    container_name: medi_track_keycloak
+    command: ["start-dev"]
+    restart: on-failure
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USERNAME}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD}
+      KC_HOSTNAME: http://localhost:8180
+    ports:
+      - "127.0.0.1:8180:8080"
+    volumes:
+      - keycloak_data:/opt/keycloak/data
+
+  api:
+    image: medi-track-app:local
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: medi_track_app
+    container_name: medi_track_api
     restart: on-failure
     depends_on:
       postgres_db:
@@ -96,16 +111,47 @@ services:
         condition: service_healthy
       kafka:
         condition: service_healthy
+      keycloak:
+        condition: service_started
     environment:
-      SPRING_PROFILES_ACTIVE: docker
+      SPRING_PROFILES_ACTIVE: docker,api
       TZ: Europe/Chisinau
       JAVA_TOOL_OPTIONS: -Duser.timezone=Europe/Chisinau
-      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:?Set TELEGRAM_BOT_TOKEN in .env}
+      AUTH_ISSUER_URI: ${AUTH_ISSUER_URI:-http://localhost:8180/realms/medi-track}
+      AUTH_JWK_SET_URI: http://keycloak:8080/realms/medi-track/protocol/openid-connect/certs
+      AUTH_AUDIENCE: ${AUTH_AUDIENCE:-medi-track-api}
       DB_NAME: ${DB_NAME:-medication}
       DB_USER: ${DB_USER:-medi_user}
       DB_PASSWORD: ${DB_PASSWORD:-medi_pwd}
     ports:
       - "8080:8080"
+
+  bot:
+    image: medi-track-app:local
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["com.schorsche94.medi_track.telegram_bot.TelegramBotApplication"]
+    container_name: medi_track_bot
+    restart: on-failure
+    depends_on:
+      api:
+        condition: service_started
+      kafka:
+        condition: service_healthy
+      keycloak:
+        condition: service_started
+    environment:
+      SPRING_PROFILES_ACTIVE: docker,bot
+      TZ: Europe/Chisinau
+      JAVA_TOOL_OPTIONS: -Duser.timezone=Europe/Chisinau
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:?Set TELEGRAM_BOT_TOKEN in .env}
+      BOT_API_BASE_URL: http://api:8080
+      BOT_OAUTH_TOKEN_URL: http://keycloak:8080/realms/medi-track/protocol/openid-connect/token
+      BOT_OAUTH_CLIENT_ID: ${BOT_OAUTH_CLIENT_ID:-medi-track-bot}
+      BOT_OAUTH_CLIENT_SECRET: ${BOT_OAUTH_CLIENT_SECRET:?Set BOT_OAUTH_CLIENT_SECRET in .env}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      KAFKA_CONSUMER_GROUP_ID: medi-track-bot
 
 volumes:
   db:
@@ -113,3 +159,4 @@ volumes:
   mongot:
   db-data:
   kafka_data:
+  keycloak_data:

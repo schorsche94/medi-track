@@ -1,10 +1,7 @@
 package com.schorsche94.medi_track.telegram_bot.service;
 
 import com.schorsche94.medi_track.domain.model.Medication;
-import com.schorsche94.medi_track.service.MedicationCategoryService;
-import com.schorsche94.medi_track.service.MedicationFormService;
-import com.schorsche94.medi_track.service.MedicationService;
-import com.schorsche94.medi_track.service.ScheduleService;
+import com.schorsche94.medi_track.telegram_bot.client.BotApiClient;
 import com.schorsche94.medi_track.telegram_bot.mapper.TelegramMedicationMapper;
 import com.schorsche94.medi_track.telegram_bot.model.ConversationState;
 import com.schorsche94.medi_track.telegram_bot.model.MedicationConversation;
@@ -32,19 +29,10 @@ public class TelegramMedicationService {
     private MedicationConversation medicationConversation;
 
     @Autowired
-    private MedicationService medicationService;
-
-    @Autowired
-    private ScheduleService scheduleService;
+    private BotApiClient apiClient;
 
     @Autowired
     private TelegramMedicationMapper mapper;
-
-    @Autowired
-    private MedicationFormService medicationFormService;
-
-    @Autowired
-    private MedicationCategoryService medicationCategoryService;
 
     @SneakyThrows
     public MedicationConversation addMedication(Long chatId, TelegramClient telegramClient) {
@@ -100,17 +88,17 @@ public class TelegramMedicationService {
                     oldValue = " (current: " + medicationConversation.getForm().getName() + ")";
                 }
 
-                sendMenuMedicationForm(chatId, telegramClient, medicationFormService.getForms(), oldValue);
+                sendMenuMedicationForm(chatId, telegramClient, apiClient.forms(), oldValue);
             }
 
             case WAITING_FORM -> {
                 if(!text.equals("-")) {
-                    var form = medicationFormService.getFormByCode(text);
+                    var form = apiClient.forms().stream().filter(x -> x.getCode().equals(text)).findFirst().orElse(null);
                     if (medicationConversation.getForm() != null) {
                         oldValue = " (current: " + medicationConversation.getForm().getName() + ")";
                     }
                     if (form == null) {
-                        sendMenuMedicationForm(chatId, telegramClient, medicationFormService.getForms(),oldValue);
+                        sendMenuMedicationForm(chatId, telegramClient, apiClient.forms(),oldValue);
                         return;
                     }
                     medicationConversation.setForm(form);
@@ -121,17 +109,17 @@ public class TelegramMedicationService {
                     oldValue = " (current: " + medicationConversation.getCategory().getName() + ")";
                 }
 
-                sendMenuMedicationCategory(chatId, telegramClient, medicationCategoryService.getCategories(), oldValue);
+                sendMenuMedicationCategory(chatId, telegramClient, apiClient.categories(), oldValue);
             }
 
             case WAITING_CATEGORY -> {
                 if(!text.equals("-")) {
-                    var form = medicationCategoryService.getCategoryByCode(text);
+                    var form = apiClient.categories().stream().filter(x -> x.getCode().equals(text)).findFirst().orElse(null);
                     if (medicationConversation.getCategory() != null) {
                         oldValue = " (current: " + medicationConversation.getCategory().getName() + ")";
                     }
                     if (form == null) {
-                        sendMenuMedicationCategory(chatId, telegramClient, medicationCategoryService.getCategories(), oldValue);
+                        sendMenuMedicationCategory(chatId, telegramClient, apiClient.categories(), oldValue);
                         return;
                     }
                     medicationConversation.setCategory(form);
@@ -151,9 +139,9 @@ public class TelegramMedicationService {
                 medicationConversation.setState(ConversationState.NONE);
                 Medication medication;
                 if (medicationConversation.getId() == null) {
-                    medication = medicationService.createMedication(mapper.toModel(medicationConversation), chatId);
+                    medication = apiClient.createMedication(mapper.toModel(medicationConversation), chatId);
                 } else {
-                    medication = medicationService.updateMedication(mapper.toModel(medicationConversation), chatId);
+                    medication = apiClient.updateMedication(mapper.toModel(medicationConversation), chatId);
                 }
 
 
@@ -204,7 +192,7 @@ public class TelegramMedicationService {
 
     @SneakyThrows
     public void prepareAndSendMedicationsToTG(Long chatId, TelegramClient telegramClient) {
-        var medications = medicationService.getMedications(chatId);
+        var medications = apiClient.medications(chatId);
         if (medications.isEmpty()) {
             sendMessage(chatId, "You don`t have medications.", telegramClient);
         } else {
@@ -270,7 +258,7 @@ public class TelegramMedicationService {
     @SneakyThrows
     public void deleteMedication(Long chatId, Long medicationId, TelegramClient telegramClient) {
         try {
-            medicationService.deleteMedication(String.valueOf(medicationId), chatId);
+            apiClient.deleteMedication(String.valueOf(medicationId), chatId);
             sendMessage(chatId, "Medication was successfully deleted!", telegramClient);
         } catch (Exception e) {
             sendMessage(chatId, "Medication was not deleted! " + e.getMessage(), telegramClient);
@@ -279,7 +267,7 @@ public class TelegramMedicationService {
 
     @SneakyThrows
     public MedicationConversation editMedication(Long chatId, Long medicationId, TelegramClient telegramClient) {
-        var oldMedication = medicationService.getMedication(String.valueOf(medicationId), chatId);
+        var oldMedication = apiClient.medication(String.valueOf(medicationId), chatId);
         if(oldMedication == null) {
             throw new Exception("Medication was not found!");
         }
